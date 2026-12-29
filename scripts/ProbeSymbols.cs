@@ -50,10 +50,17 @@ class Job
         int lim = Math.Min(maxVariants, s.Variants.Length);
         for (int vi = 0; vi < lim; vi++)
         {
-            var v = new SymbolVariant(s, vi);
-            string pts = string.Join("; ", v.ConnectionPoints.Select(
-                t => string.Format("p{0}@({1:0.##},{2:0.##},{3})", t.Index, t.Location.X, t.Location.Y, t.Direction)));
-            Console.WriteLine("    v" + vi + ": " + pts);
+            try
+            {
+                var v = new SymbolVariant(s, vi);
+                string pts = string.Join("; ", v.ConnectionPoints.Select(
+                    t => string.Format("p{0}@({1:0.##},{2:0.##},{3})", t.Index, t.Location.X, t.Location.Y, t.Direction)));
+                Console.WriteLine("    v" + vi + ": " + pts);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("    v" + vi + ": [SKIP " + ex.GetType().Name + ": " + ex.Message + "]");
+            }
         }
     }
 
