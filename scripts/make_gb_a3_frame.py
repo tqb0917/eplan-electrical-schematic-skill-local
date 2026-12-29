@@ -18,6 +18,18 @@ from xml.etree import ElementTree as ET
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
+def has_frame_templates(path: Path) -> bool:
+    """基图框必须含 O30(文字)/O31(线)/O53(动态字段) 模板节点，否则生成会失败。"""
+    try:
+        o21 = ET.parse(path).getroot().find("O21")
+        if o21 is None:
+            return False
+        tags = {c.tag for c in o21}
+        return {"O30", "O31", "O53"} <= tags
+    except Exception:
+        return False
+
+
 def find_base_frame() -> Path:
     search_roots = [
         Path(r"C:\Users\Public\EPLAN\Data\图框"),
@@ -29,11 +41,23 @@ def find_base_frame() -> Path:
             continue
         for name in preferred:
             hits = list(root.rglob(name))
-            if hits:
+            if hits and has_frame_templates(hits[0]):
                 return hits[0]
-        any_fn1 = list(root.rglob("*.fn1"))
-        if any_fn1:
-            return any_fn1[0]
+        candidates = list(root.rglob("*.fn1"))
+        # 优先选含完整模板节点且为 A3 横幅的基图框
+        for f in candidates:
+            if has_frame_templates(f):
+                try:
+                    p11 = ET.parse(f).getroot().find("O21/P11")
+                    if p11 is not None and p11.get("P12033") == "420" and p11.get("P12034") == "297":
+                        return f
+                except Exception:
+                    pass
+        for f in candidates:
+            if has_frame_templates(f):
+                return f
+        if candidates:
+            return candidates[0]
     raise FileNotFoundError("未在本机 EPLAN 公共数据目录找到 .fn1 基模板，请用 --base-fn1 显式指定。")
 
 
@@ -43,8 +67,7 @@ def build_frame(args: argparse.Namespace) -> Path:
 
     root = ET.parse(base_fn1).getroot()
     root.set("Name", args.name)
-    root.set("Source", "")
-    root.set("SourceProject", "")
+    # 保留基图框的 Source/SourceProject 元信息，避免 EPLAN 主数据校验拒绝
 
     frame = root.find("O21")
     if frame is None:
@@ -163,7 +186,8 @@ def build_frame(args: argparse.Namespace) -> Path:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{args.name}.fn1"
-    ET.ElementTree(root).write(out_path, encoding="utf-8", xml_declaration=True)
+    xml_bytes = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    out_path.write_bytes(b"\xef\xbb\xbf" + xml_bytes)
     print(f"[Frame] Generated: {out_path}")
 
     if args.install_to_eplan:
